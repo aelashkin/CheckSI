@@ -1337,13 +1337,27 @@ def _parse_carbon_signal_evidence(signal_section, context: CheckContext) -> Carb
 _FLUORINE_ENTRY = re.compile(r'(?<![\w.])[-−–]?\s?\d+(?:\.\d+)?(?![\w.])\s*(\((?:[^()]|\([^()]*\))*\))?')
 
 
-def _fluorine_entries_with_integrals(signal_section: str) -> int | None:
-    """Number of 19F signals when every one of them has an integral ("nF"), else None."""
+def _fluorine_entries_with_integrals(signal_section: str, fluorine_atoms: int | None = None) -> int | None:
+    """Number of 19F signals when every one of them has an integral ("nF"), else None.
+
+    With a known number of fluorine atoms the integrals must add up to it: "(s, 3F)" for a
+    compound with one fluorine is not an integral that fits, and the entry count is not offered.
+    """
     body = signal_section.split('δ', 1)[1] if 'δ' in signal_section else signal_section
     descriptors = [match.group(1) for match in _FLUORINE_ENTRY.finditer(body)]
-    if not descriptors or any(not d or not re.search(r'\d+\s?F\b', d) for d in descriptors):
+    integrals = [re.search(r'(\d+)\s?F\b', d or '') for d in descriptors]
+    if not descriptors or any(m is None for m in integrals):
+        return None
+    if fluorine_atoms is not None and sum(int(m.group(1)) for m in integrals) != fluorine_atoms:
         return None
     return len(descriptors)
+
+
+def _fluorine_atoms(formula: str | None) -> int | None:
+    """Fluorine atoms of a molecular formula; None when there is no formula."""
+    if not formula:
+        return None
+    return sum(int(count or 1) for count in re.findall(r'F(?![a-z])(\d*)', formula))
 
 
 def _check_proton_integrals(signal_section, context: CheckContext) -> tuple[list[Diagnostic], float]:
@@ -1758,7 +1772,7 @@ def _analyze_nmr_signals(signal_section, frequency, context: CheckContext) -> Si
         if nuclei == '19F':
             # "(s, 3F)" can be an integral or the number of coinciding fluorine groups. When every
             # signal carries one, they are integrals and each entry is one signal.
-            entries = _fluorine_entries_with_integrals(signal_section)
+            entries = _fluorine_entries_with_integrals(signal_section, _fluorine_atoms(context.formula_nmr))
             if entries is not None:
                 counts.add(entries)
         if trees_count is not None and not counts & set(expected or (trees_count,)):

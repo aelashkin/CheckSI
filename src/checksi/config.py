@@ -325,6 +325,16 @@ class ConfigManager:
             },
         )
 
+        h1_table = self._table_at(doc, ("h1_shift",))
+        h1_table["enabled"] = config.h1_shift.enabled
+        h1_table["mean_error_threshold_ppm"] = config.h1_shift.mean_error_threshold_ppm
+        h1_table["signal_error_threshold_ppm"] = config.h1_shift.signal_error_threshold_ppm
+        self._prune_table(
+            doc,
+            ("h1_shift",),
+            {"enabled", "mean_error_threshold_ppm", "signal_error_threshold_ppm"},
+        )
+
         solvents_table = self._table_at(doc, ("solvents",))
         # An empty array of tables renders as nothing, which would drop the
         # required field; write an explicit empty array instead.
@@ -354,7 +364,7 @@ class ConfigManager:
             overrides_table[error_code.value] = severity.value
 
         self._prune_table(doc, ("errors",), {"default_severity", "overrides"})
-        self._prune_document(doc, {"paths", "conversion", "modes", "dp5", "solvents", "errors"})
+        self._prune_document(doc, {"paths", "conversion", "modes", "dp5", "h1_shift", "solvents", "errors"})
 
         return doc
 

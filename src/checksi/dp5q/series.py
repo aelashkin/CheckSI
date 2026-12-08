@@ -36,7 +36,8 @@ def find_series(deviations: dict) -> list[Series]:
     by_environment: dict[str, list] = {}
     for key, rows in deviations.items():
         for environment, error in rows:
-            if abs(error) >= MIN_ERROR_PPM:
+            # A one-environment assessment has no scaled residual: nothing to compare.
+            if error is not None and abs(error) >= MIN_ERROR_PPM:
                 by_environment.setdefault(environment, []).append((error, key))
     order = {key: position for position, key in enumerate(deviations)}
     found = []

@@ -44,6 +44,20 @@ def carbon_environment(mol, atom_index: int, radius: int = ENVIRONMENT_RADIUS) -
     """Canonical fragment of one atom and everything within ``radius`` bonds, rooted at the atom."""
     from rdkit import Chem
 
+    # In a salt the carbon belongs to one component; a rooted fragment needs a connected molecule.
+    fragments = Chem.GetMolFrags(mol)
+    if len(fragments) > 1:
+        members = next(fragment for fragment in fragments if atom_index in fragment)
+        mapping = {old: new for new, old in enumerate(members)}
+        component = Chem.RWMol()
+        for old in members:
+            component.AddAtom(Chem.Atom(mol.GetAtomWithIdx(old)))
+        for bond in mol.GetBonds():
+            begin, end = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+            if begin in mapping and end in mapping:
+                component.AddBond(mapping[begin], mapping[end], bond.GetBondType())
+        mol, atom_index = component.GetMol(), mapping[atom_index]
+        Chem.SanitizeMol(mol, catchErrors=True)
     distances = Chem.GetDistanceMatrix(mol)[atom_index]
     atoms = [atom.GetIdx() for atom in mol.GetAtoms() if distances[atom.GetIdx()] <= radius]
     return Chem.MolFragmentToSmiles(mol, atomsToUse=atoms, rootedAtAtom=atom_index, canonical=True)

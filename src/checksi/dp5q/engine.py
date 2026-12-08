@@ -44,7 +44,9 @@ def check_compound(request: CheckRequest, models: ModelBundle, cancel_event=None
     The process worker uses only the SMILES request path. Frozen/prepared Mol
     arguments are development evaluation boundaries preserving source atom
     order and geometry; they never cross the product protocol. ``ensemble``
-    defaults to the bundled geometry policy (``bounded-ensemble-v3``).
+    defaults to the bundled geometry policy: the converged single geometry
+    (``converged-single-v2``). The bounded ensemble stays a development arm until
+    the registered selection gate is met (docs/dp5q-evaluation.md).
     """
     started = perf_counter()
     timings: dict[str, float] = {}

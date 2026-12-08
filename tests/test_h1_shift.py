@@ -330,3 +330,63 @@ class UnreliableClassTests(unittest.TestCase):
     def test_ordinary_groups_have_no_class(self):
         for smiles in ('CCOC(=O)c1ccccc1', 'CSc1ccccc1', 'CS(C)=O', 'CN(C)C=O', 'c1ncccn1', 'C1CCCCC1'):
             self.assertEqual(self.classes(smiles), {''}, smiles)
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    """Cases from the review of the structure-aware NMR checks."""
+
+    def env(self, shift, count=1, index=0):
+        return ProtonEnvironment(shift, count, tuple(range(index, index + count)))
+
+    def test_shift_without_a_bracket_disables_the_comparison(self):
+        self.assertIsNone(parse_signals(' (400 MHz, CDCl3) δ 3.70, 1.20 (t, J = 7 Hz, 3H)'))
+
+    def test_range_written_with_to_keeps_both_ends(self):
+        (signal,) = parse_signals(' (400 MHz, CDCl3) δ 2.90 to 1.20 (m, 6H)')
+        self.assertEqual((signal.low, signal.high, signal.protons), (1.2, 2.9, 6))
+
+    def test_an_absurd_integral_is_refused_before_any_matrix_is_built(self):
+        signals = parse_signals(' (400 MHz, CDCl3) δ 2.36 (s, 3000000H)')
+        with self.assertRaisesRegex(ValueError, 'check the integrals'):
+            compare([self.env(2.3, 3)], signals, 1.5)
+        data = {'compounds': [compound(' (400 MHz, CDCl3) δ 7.20 (m, 5H), 2.36 (s, 3000000H)')]}
+        enrich_analysis_with_h1_shifts(config(), data)
+        self.assertEqual(data['compounds'][0]['h1_shift']['reason'], 'not_applicable')
+
+    def test_outliers_do_not_depend_on_the_order_of_predictions(self):
+        signals = parse_signals(' δ 4.00 (s, 1H), 3.00 (s, 1H)')
+        forward = compare([self.env(3.0), self.env(2.0, index=1)], signals, 1.5)
+        backward = compare([self.env(2.0), self.env(3.0, index=1)], signals, 1.5)
+        self.assertEqual(len(forward.outliers), 1)                # the error stays in one proton
+        self.assertEqual(len(backward.outliers), 1)
+        self.assertEqual(forward.outliers[0][0].text, backward.outliers[0][0].text)
+        self.assertAlmostEqual(forward.mean_error, backward.mean_error)
+
+    def test_outlier_names_a_real_prediction_not_a_mean(self):
+        signals = parse_signals(' δ 3.00 (s, 2H)')
+        result = compare([self.env(1.0), self.env(5.0, index=1)], signals, 1.5)
+        ((signal, predicted),) = result.outliers
+        self.assertIn(predicted, (1.0, 5.0))
+
+    def test_deuterium_is_not_a_proton(self):
+        (methyl,) = predict_environments('[2H]C([2H])([2H])C(=O)C')
+        self.assertEqual(methyl.count, 3)
+        data = {'compounds': [compound(' (400 MHz, CDCl3) δ 2.15 (s, 3H)', '[2H]C([2H])([2H])C(=O)C')]}
+        enrich_analysis_with_h1_shifts(config(), data)
+        self.assertNotIn('h1_protons_unaccounted', ' '.join(data['compounds'][0]['all_warnings']))
+
+    def test_bromine_proxy_does_not_merge_inequivalent_protons(self):
+        groups = predict_environments('ClCCBr')
+        self.assertEqual([group.count for group in groups], [2, 2])
+        data = {'compounds': [compound(' (400 MHz, CDCl3) δ 3.70 (t, J = 6.5 Hz, 4H)', 'ClCCBr')]}
+        enrich_analysis_with_h1_shifts(config(), data)
+        self.assertIn('h1_multiplicity_structure_mismatch', ' '.join(data['compounds'][0]['all_warnings']))
+
+    def test_equivalent_neighbours_do_not_force_a_split(self):
+        (ethane,) = predict_environments('CC')
+        self.assertFalse(ethane.must_split)
+        data = {'compounds': [compound(' (400 MHz, CDCl3) δ 0.85 (s, 6H)', 'CC')]}
+        enrich_analysis_with_h1_shifts(config(), data)
+        self.assertNotIn('h1_multiplicity_structure_mismatch', ' '.join(data['compounds'][0]['all_warnings']))
+        methyl = next(group for group in predict_environments('CCO') if group.count == 3)
+        self.assertTrue(methyl.must_split)                       # positive control

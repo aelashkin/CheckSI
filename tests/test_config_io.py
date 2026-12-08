@@ -176,6 +176,29 @@ class ConfigPersistenceTests(unittest.TestCase):
         self.assertEqual(reloaded.paths.output_dir, Path("report.docx"))
         self.assertNotIn("dp5.dp5", self.path.read_text(encoding="utf-8"))
 
+    def test_h1_shift_settings_survive_every_save(self):
+        """Saving any field keeps [h1_shift]; a file written before the section existed gains it."""
+        self.path.write_text(DOTTED_SETTINGS + "\n[h1_shift]\nenabled = false\nmean_error_threshold_ppm = 0.5\n",
+                             encoding="utf-8")
+        manager = ConfigManager(self.path)
+        loaded = manager.load()
+        loaded.dp5.timeout_seconds = 900                      # an unrelated field
+        manager.save(loaded)
+        reloaded = ConfigManager(self.path).load()
+        self.assertFalse(reloaded.h1_shift.enabled)
+        self.assertEqual(reloaded.h1_shift.mean_error_threshold_ppm, 0.5)
+        reloaded.h1_shift.signal_error_threshold_ppm = 2.0
+        manager.save(reloaded)
+        self.assertEqual(ConfigManager(self.path).load().h1_shift.signal_error_threshold_ppm, 2.0)
+
+        self.path.write_text(DOTTED_SETTINGS, encoding="utf-8")   # old layout without the section
+        manager = ConfigManager(self.path)
+        loaded = manager.load()
+        loaded.h1_shift.enabled = False
+        manager.save(loaded)
+        self.assertIn("[h1_shift]", self.path.read_text(encoding="utf-8"))
+        self.assertFalse(ConfigManager(self.path).load().h1_shift.enabled)
+
     def test_saves_that_remove_keys_from_dotted_tables_reload(self):
         legacy_dp5 = ROOT_KEYS + 'dp5.managed = true\ndp5.install_root = ".runtime/dp5"\n'
         overrides_in_table = TABLES + 'overrides.nmr_solvent_and_frequency_missing = "info"\noverrides.hrms_formula_missing = "warning"\n'

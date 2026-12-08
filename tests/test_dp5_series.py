@@ -18,6 +18,12 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(find_series({1: [('C', 4.0)], 2: [('C', 4.5)], 3: [('C', 4.2)]}), [])
         self.assertEqual(find_series({1: [('C', 6.0)], 2: [('C', -6.0)], 3: [('C', 12.0)]}), [])
 
+    def test_rows_without_a_scaled_residual_are_left_out(self):
+        # Benzene: one environment, DP5q returns no scaled error for it.
+        self.assertEqual(find_series({1: [('c(c)c', None)], 2: [('C', 6.0)], 3: [('C', 6.2)]}), [])
+        (series,) = find_series({1: [('C', None)], 2: [('C', 6.0)], 3: [('C', 6.2)], 4: [('C', 6.4)]})
+        self.assertEqual(series.members, (2, 3, 4))
+
     def test_the_largest_consistent_group_is_taken(self):
         deviations = {1: [('C', 6.0)], 2: [('C', 6.5)], 3: [('C', 7.0)], 4: [('C', 14.0)]}
         self.assertEqual(find_series(deviations)[0].members, (1, 2, 3))

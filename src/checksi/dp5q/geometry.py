@@ -141,6 +141,12 @@ def _embed(mol: Chem.Mol, parameters, deadline: float,
     Returns the conformer ids, whether the continuation ran and whether the
     deadline cut the set short.
     """
+    # No native call may start once the molecule's allowance is spent.
+    remaining = deadline - perf_counter()
+    if remaining <= 0:
+        mol.RemoveAllConformers()
+        return (), False, True
+    parameters.timeout = max(1, min(EMBEDDING_TIMEOUT_SECONDS, math.ceil(remaining)))
     # A native timeout in RDKit 2025.9.3 returns the sentinel [-1] with no
     # conformer rather than an empty vector.
     result = tuple(rdDistGeom.EmbedMultipleConfs(mol, numConfs=REQUESTED_CONFORMERS, params=parameters))
@@ -206,7 +212,9 @@ def prepare_geometry(structure: str | Chem.Mol, *, ensemble: bool = False,
             # fail every eigenvalue-based start. Random starting coordinates are
             # RDKit's remedy; molecules that already embed are unaffected.
             parameters.useRandomCoords = True
+            first_truncated = truncated
             conformer_ids, one_by_one, truncated = _embed(mol, parameters, deadline, check)
+            truncated = truncated or first_truncated
             embedding = "random_coordinates"
             check()
         embedding_seconds = perf_counter() - point

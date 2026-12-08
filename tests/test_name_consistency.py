@@ -42,6 +42,21 @@ class NameConsistencyTests(unittest.TestCase):
             enrich_analysis_with_name_notes(ConfigManager.load_factory(), data)
             self.assertEqual(data['error_stats'].get('name_data_mismatch', 0), expected)
 
+    def test_note_does_not_depend_on_which_messages_are_displayed(self):
+        """A hidden low-score warning is still recorded evidence."""
+        cfg = ConfigManager.load_factory()
+        recorded = {'id': 1, 'source_paragraph_1based': 1, 'all_warnings': [],
+                    'h1_shift': {'status': 'completed', 'findings': ['h1_shift_structure_mismatch']},
+                    'dp5': {'status': 'success', 'score_percent': cfg.dp5.score_threshold_percent - 5.0}}
+        data = {'compounds': [recorded]}
+        enrich_analysis_with_name_notes(cfg, data)
+        self.assertEqual(data['error_stats']['name_data_mismatch'], 1)
+        self.assertIn('The 1H shifts and the 13C shifts all disagree', data['compounds'][0]['all_warnings'][-1])
+        passing = {**recorded, 'all_warnings': [], 'dp5': {'status': 'success', 'score_percent': 80.0}}
+        data = {'compounds': [passing]}
+        enrich_analysis_with_name_notes(cfg, data)
+        self.assertEqual(data['error_stats'].get('name_data_mismatch', 0), 0)
+
     def test_single_or_unrelated_findings_give_nothing(self):
         for warnings in ([C13], [FORMULA, '⚠️ hrms_ppm_too_large. ...'], []):
             self.assertEqual(run(warnings)['error_stats'].get('name_data_mismatch', 0), 0)

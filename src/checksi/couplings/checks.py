@@ -56,6 +56,7 @@ class StructureFacts:
     cf_windows: tuple = ()       # shift windows (ppm) of carbons bonded to one fluorine
     ch_windows: tuple = ()       # like hh_windows, for protons on carbon only
     cf_two_large: int = 0        # two-bond environments whose 2J cannot be mistaken for a long-range one
+    f_uncoupled: int = 0         # fluorine environments with no proton within three bonds
 
 
 _HETERO_NEIGHBOURS = {7, 8, 9, 15, 16, 17, 35, 53}
@@ -206,7 +207,19 @@ def structure_facts(smiles: str) -> StructureFacts | None:
     return StructureFacts(elements, hh_max, carbon_bound_h, geminal_hf, vicinal_hf, direct_ph,
                           tuple(sorted(one.values())), tuple(sorted(two.values())), len(three),
                           bool(elements & _OTHER_COUPLING_ELEMENTS) or isotopes, _coupled_windows(mol),
-                          _fluorinated_carbon_windows(mol), _coupled_windows(mol, carbon_only=True), len(two_large))
+                          _fluorinated_carbon_windows(mol), _coupled_windows(mol, carbon_only=True), len(two_large),
+                          _uncoupled_fluorine_sites(mol, fluorines))
+
+
+def _uncoupled_fluorine_sites(mol, fluorines: list[int]) -> int:
+    """Fluorine environments with no proton two or three bonds away."""
+    if not fluorines:
+        return 0
+    with_h = Chem.AddHs(mol)
+    distance = Chem.GetDistanceMatrix(with_h)
+    protons = [atom.GetIdx() for atom in with_h.GetAtoms() if atom.GetAtomicNum() == 1 and atom.GetIsotope() in (0, 1)]
+    ranks = list(Chem.CanonicalRankAtoms(mol, breakTies=False))
+    return len({ranks[f] for f in fluorines if not any(distance[f][h] <= 3 for h in protons)})
 
 
 def _averaged_constants(signal: Signal) -> list:
@@ -341,7 +354,9 @@ def proton_issues(signals: list[Signal], facts: StructureFacts | None, *, has_fl
         if (facts.geminal_hf or facts.vicinal_hf) and fluorine_section and not _decoupled(fluorine_section, '1H'):
             from .parsing import parse_signals
             singlets = [s.text for s in parse_signals(fluorine_section) if s.first_order == 's']
-            if singlets:
+            # A fluorine with no proton within three bonds (CF3 on a quaternary carbon, OCF3) is a
+            # genuine singlet: only singlets beyond the number of such sites need an explanation.
+            if len(singlets) > facts.f_uncoupled:
                 issues.append(Issue('fnmr_decoupling_not_stated', 'default',
                                     {'signal': ', '.join(singlets[:3])}))
     return issues
@@ -351,6 +366,17 @@ def _decoupled(section: str, nucleus: str) -> bool:
     """'{1H}', '19F-decoupled' and similar marks in an NMR section header or text."""
     pattern = r'\{[^}]*' + re.escape(nucleus) + r'[^}]*\}|' + re.escape(nucleus) + r'[- ]?decoupl'
     return bool(re.search(pattern, section, re.IGNORECASE))
+
+
+def _proton_coupled(section: str) -> bool:
+    """A 13C spectrum recorded without proton decoupling: its splittings are C-H couplings."""
+    return bool(re.search(r'(?:1H|proton)[- ]?coupled|gated[- ]decoupl|without (?:1H|proton) decoupling', section,
+                          re.IGNORECASE))
+
+
+def _to_hydrogen(coupling) -> bool:
+    """Labelled with H and with neither F nor P: JC-H, J(C,H), 1JCH."""
+    return 'H' in coupling.label and not re.search(r'[FP]', coupling.label)
 
 
 def _letter(count: int) -> str:
@@ -392,10 +418,11 @@ def _separate_lines(section: str, facts: StructureFacts) -> tuple[float, float, 
 
 def carbon_issues(signals: list[Signal], facts: StructureFacts | None, section: str = '') -> list[Issue]:
     """Size, multiplicity and completeness of C-F couplings in a 13C description."""
-    if facts is None or facts.other_nuclei or _decoupled(section, '19F'):
+    if facts is None or facts.other_nuclei or _decoupled(section, '19F') or _proton_coupled(section):
         return []
     issues: list[Issue] = []
-    split = [s for s in signals if s.couplings]
+    # A constant labelled as a coupling to hydrogen (1JC-H in a gated spectrum) is not a C-F splitting.
+    split = [s for s in signals if s.couplings and not all(_to_hydrogen(c) for c in s.couplings)]
     has_f, has_p = 'F' in facts.elements, 'P' in facts.elements
     if not has_f and not has_p:
         for signal in split:

@@ -295,3 +295,61 @@ class EnrichmentTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    """Cases from the review of the structure-aware NMR checks."""
+
+    def run_checks(self, text, smiles):
+        data = {'compounds': [{'id': 1, 'source_paragraph_1based': 1, 'smiles': smiles, 'all_warnings': [],
+                               'original_text': text,
+                               'highlight_info': {'hnmr_text': text.split('13C')[0],
+                                                  'cnmr_text': 'δ' + text.split('13C', 1)[1].split('δ', 1)[1].split('19F')[0]
+                                                  if '13C' in text else None}}]}
+        enrich_analysis_with_couplings(ConfigManager.load_factory(), data)
+        return ' '.join(data['compounds'][0]['all_warnings'])
+
+    def test_nuclei_in_brackets_and_the_word_and_are_read(self):
+        (signal,) = parse_signals('δ 5.37 (d, J(H,F) = 47.9 Hz, 2H)')
+        self.assertEqual([(c.value, c.heteronuclear) for c in signal.couplings], [(47.9, True)])
+        (signal,) = parse_signals('δ 7.10 (dd, J = 8.1 and 2.0 Hz, 1H)')
+        self.assertEqual([c.value for c in signal.couplings], [8.1, 2.0])
+        (signal,) = parse_signals('δ 84.6 (d, J(C,F) = 166.2 Hz)')
+        self.assertEqual([c.value for c in signal.couplings], [166.2])
+
+    def test_bracketed_hf_coupling_satisfies_the_geminal_rule(self):
+        text = '1H NMR (400 MHz, CDCl3) δ 7.42–7.33 (m, 5H), 5.37 (d, J(H,F) = 47.9 Hz, 2H).'
+        self.assertNotIn('hnmr_heteronuclear_coupling_missing', self.run_checks(text, 'FCc1ccccc1'))
+
+    def test_fluorine_decoupled_carbon_spectrum_is_not_checked_for_cf_splitting(self):
+        text = ('1H NMR (400 MHz, CDCl3) δ 7.12–7.06 (m, 2H), 6.98–6.91 (m, 2H), 2.31 (s, 3H). '
+                '13C{1H,19F} NMR (101 MHz, CDCl3) δ 161.1, 133.4, 130.4, 115.0, 20.6.')
+        found = self.run_checks(text, 'Cc1ccc(F)cc1')
+        self.assertNotIn('c13_cf', found)
+        self.assertNotIn('fnmr_decoupling_not_stated', found)      # there is no 19F spectrum at all
+
+    def test_cf3_singlet_is_explained_by_its_own_site(self):
+        facts = structure_facts('FCCOC(=O)C(F)(F)F')
+        self.assertEqual(facts.f_uncoupled, 1)
+        protons = parse_signals('δ 4.65 (dt, J = 47.2, 4.0 Hz, 2H), 4.55 (dt, J = 28.0, 4.0 Hz, 2H)')
+        section = '19F NMR (376 MHz, CDCl3) δ −75.2 (s, 3F), −225.3 (tt, J = 47.2, 28.0 Hz, 1F).'
+        self.assertEqual(codes(proton_issues(protons, facts, has_fluorine_or_phosphorus=True, fluorine_section=section)), [])
+        both = section.replace('(tt, J = 47.2, 28.0 Hz, 1F)', '(s, 1F)')
+        self.assertEqual(codes(proton_issues(protons, facts, has_fluorine_or_phosphorus=True, fluorine_section=both)),
+                         [('fnmr_decoupling_not_stated', 'default')])
+
+    def test_ch_couplings_of_a_proton_coupled_spectrum_are_not_cf_couplings(self):
+        text = 'δ 58.0 (t, 1JC-H = 142.0 Hz), 18.1 (q, 1JC-H = 126.0 Hz)'
+        self.assertEqual(carbon_issues(parse_signals(text), structure_facts('CCO'), text), [])
+        plain = 'δ 58.0 (t, J = 142.0 Hz), 18.1'
+        self.assertEqual(codes(carbon_issues(parse_signals(plain), structure_facts('CCO'), plain)),
+                         [('c13_cf_j_value_implausible', 'no_partner')])
+        self.assertEqual(carbon_issues(parse_signals(plain), structure_facts('CCO'), '13C NMR (1H-coupled, 101 MHz) ' + plain), [])
+
+    def test_fluorine_integrals_must_fit_the_number_of_fluorine_atoms(self):
+        from checksi.analysis.nmr import _fluorine_atoms, _fluorine_entries_with_integrals as entries
+        self.assertEqual(_fluorine_atoms('C6H5F'), 1)
+        self.assertEqual(_fluorine_atoms('C8H7F3FeO'), 3)
+        self.assertIsNone(entries('δ -115.00 (s, 3F)', 1))                 # three F cannot fit one fluorine
+        self.assertEqual(entries('δ -62.4 (s, 3F), -110.2 (m, 1F)', 4), 2)
+        self.assertEqual(entries('δ -62.4 (s, 3F), -110.2 (m, 1F)', None), 2)

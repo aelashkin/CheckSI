@@ -26,7 +26,8 @@ _CODES = {
     'fnmr_decoupling_not_stated': ErrorCode.FNMR_DECOUPLING_NOT_STATED,
     'c13_cf_long_range_coupling_missing': ErrorCode.C13_CF_LONG_RANGE_COUPLING_MISSING,
 }
-_FLUORINE_SECTION = re.compile(r'19\s*F[^δ]{0,80}δ.*?(?=\b(?:1H|13C|31P|11B|29Si|HRMS|HR-MS|IR|MS|Anal)\b|$)', re.S)
+# "19F" inside the braces of another nucleus ("13C{1H,19F}") is a decoupling mark, not a section.
+_FLUORINE_SECTION = re.compile(r'(?<![{,])(?<!, )19\s*F(?![^{}δ]*\})[^δ]{0,80}δ.*?(?=\b(?:1H|13C|31P|11B|29Si|HRMS|HR-MS|IR|MS|Anal)\b|$)', re.S)
 
 
 _FORMULA = re.compile(r'\bC\d+H\d+(?:[A-Z][a-z]?\d*)*')
@@ -37,6 +38,15 @@ def _mentions_fluorine_or_phosphorus(text: str) -> bool:
     if re.search(r'19\s*F|31\s*P', text):
         return True
     return any(set(re.findall(r'[A-Z][a-z]?', formula)) & {'F', 'P'} for formula in _FORMULA.findall(text))
+
+
+_CARBON_HEADER = re.compile(r'13\s*C\s*(\{[^}]*\})?[^δ]{0,80}δ')
+
+
+def _carbon_header(text: str) -> str:
+    """Header of the 13C section as written, with its decoupling braces; the parsed body has lost it."""
+    match = _CARBON_HEADER.search(text or '')
+    return match.group(0) if match else ''
 
 
 def _fluorine_section(text: str) -> str | None:
@@ -82,7 +92,7 @@ def enrich_analysis_with_couplings(cfg: AppConfig, analysis_data: dict, *,
                                        fluorine_section=_fluorine_section(text)):
                 finding(compound, '1H', issue)
         if carbon and facts is not None:
-            for issue in carbon_issues(parse_signals(carbon), facts, carbon):
+            for issue in carbon_issues(parse_signals(carbon), facts, _carbon_header(text) + ' ' + carbon):
                 finding(compound, '13C', issue)
 
     if _diagnostics is not None:

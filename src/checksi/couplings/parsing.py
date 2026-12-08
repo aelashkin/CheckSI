@@ -10,8 +10,9 @@ _SIGNAL = re.compile(r'(?<![\d.])(' + _NUMBER + r')(?:\s*[-–—−]\s*(' + _NU
                      r'\(((?:[^()]|\([^()]*\))*)\)')
 # One "J... = a, b Hz" group; the label keeps what stands between J and "=" (C-F, HF, H-P, 1, 2 ...).
 # A constant, not an integral or atom count (2H, 1C, 3F) and not the order digit of the next constant (3J).
-_VALUE = r'\d+(?:\.\d+)?(?![\d.])(?!\s*(?:H(?!z)|[A-GI-Za-zА-Яа-я]))'
-_GROUP = re.compile(r'(\d?)\s*J\s*((?:[^=,;]|,\s?[A-Z](?![a-z]))?[^=;,]{0,14}?(?:,\s?[A-Z])?)\s*=\s*((?:' + _VALUE + r'\s*(?:Hz)?\s*(?:,|and|/)?\s*)+)')
+_VALUE = r'\d+(?:\.\d+)?(?![\d.])(?!\s*(?:H(?!z)|(?!and\b)[A-GI-Za-zА-Яа-я]))'
+# The nuclei may also stand in brackets: J(H,F), J(C–F).
+_GROUP = re.compile(r'(\d?)\s*J\s*(\([A-Za-z0-9,\s–−-]{1,12}\)|(?:[^=,;]|,\s?[A-Z](?![a-z]))?[^=;,]{0,14}?(?:,\s?[A-Z])?)\s*=\s*((?:' + _VALUE + r'\s*(?:Hz)?\s*(?:,|and|/)?\s*)+)')
 _INTEGRAL = re.compile(r'(?<![\w.])(\d+(?:\.\d+)?)\s*[HН](?![a-zA-Z])')
 _LETTERS = {'d': 1, 't': 2, 'q': 3, 'p': 4, 'h': 5}
 _LONG = (('quint', 'p'), ('quin', 'p'), ('pent', 'p'), ('sext', 'h'), ('sept', 'S'), ('hept', 'S'))
