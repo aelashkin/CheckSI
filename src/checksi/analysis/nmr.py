@@ -1334,7 +1334,10 @@ def _parse_carbon_signal_evidence(signal_section, context: CheckContext) -> Carb
                                 [item.shift for item in observations if item.shift is not None])
 
 
-_FLUORINE_ENTRY = re.compile(r'(?<![\w.])[-−–]?\s?\d+(?:\.\d+)?(?![\w.])\s*(\((?:[^()]|\([^()]*\))*\))?')
+# One 19F entry: a shift or a range ("-112.3 – -112.5", "-112.3 to -112.5") with its bracket.
+_FLUORINE_SHIFT = r'[-−–]?\s?\d+(?:\.\d+)?(?![\w.])'
+_FLUORINE_ENTRY = re.compile(r'(?<![\w.])' + _FLUORINE_SHIFT + r'(?:\s*(?:[-−–—]|to)\s*' + _FLUORINE_SHIFT
+                             + r')?\s*(\((?:[^()]|\([^()]*\))*\))?')
 
 
 def _fluorine_entries_with_integrals(signal_section: str, fluorine_atoms: int | None = None) -> int | None:

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
-from .model import UNRELIABLE_ALLOWANCES, ProtonEnvironment
+from .model import UNRELIABLE_ALLOWANCES, UNRELIABLE_DIRECTION, ProtonEnvironment
 
 _NUMBER = r'-?\d+(?:[.,]\d+)?'
 _SIGNAL = re.compile(r'(?<![\d.])(' + _NUMBER + r')(?:\s*(?:[-–—−]|to)\s*(' + _NUMBER + r'))?\s*'
@@ -270,8 +270,15 @@ def _equivalent_groups(environments: list[ProtonEnvironment], signals: list[Repo
     def distance(env: ProtonEnvironment, signal: ReportedSignal) -> float:
         return abs(min(max(env.shift, signal.low), signal.high) - env.shift)
 
+    def reach(env: ProtonEnvironment, signal: ReportedSignal) -> float:
+        # The class allowance widens the window only on the side where the model errs: an
+        # azetidine CH2 predicted at 3.2 ppm can be the signal at 4.4 ppm, not the one at 1.2 ppm.
+        side = UNRELIABLE_DIRECTION.get(env.unreliable, 0)
+        centre = (signal.low + signal.high) / 2
+        return window + (allowance(env) if side and (centre - env.shift) * side > 0 else 0.0)
+
     able = {index: [(distance(env, signals[index]), position) for position, env in enumerate(environments)
-                    if distance(env, signals[index]) <= window + allowance(env) and _can_show(env, signals[index])]
+                    if distance(env, signals[index]) <= reach(env, signals[index]) and _can_show(env, signals[index])]
             for index in labelled}
     options = {index: sorted((d, position) for d, position in able[index]
                              if environments[position].count >= signals[index].protons) for index in labelled}

@@ -87,6 +87,10 @@ def identifier_allowed(text: str, start: int, end: int, identifier: str, stat_ke
     """Exclude quantities and embedded single-letter stereodescriptors."""
     if any(unit in identifier for unit in FORBIDDEN_IDENTIFIER_UNITS):
         return False
+    # "(PPh3)4" in "Pd(PPh3)4": a bracketed group with a multiplier is part of a formula,
+    # not the label of a compound.
+    if text[end:end + 1].isdigit() and start > 0 and text[start - 1].isalpha():
+        return False
     if stat_key == "single_uppercase_id_match_count":
         if prefix_balanced is None:
             prefix_balanced = balanced_name(text[:start])
@@ -311,6 +315,10 @@ def _chemical_bracket_prefix(text: str) -> bool:
                 return False
             if not stack:
                 following = text[index + 1:index + 2]
+                # A second group may follow at once: "(3-methyloxetan-3-yl)(phenyl)methanone".
+                # It is then checked the same way, so the chain must end in attached text.
+                if following and following in '([{':
+                    return _chemical_bracket_prefix(text[index + 1:])
                 return bool(following) and (following.isalnum() or following in '-–—')
     return False
 

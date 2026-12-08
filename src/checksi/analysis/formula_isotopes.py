@@ -125,7 +125,9 @@ def replace_common_isotope_formats(formula_string: str) -> str:
         The processed formula string.
     """
     if '2H' in formula_string and 'H' in formula_string.split('2H')[0]:
-        formula_string = re.sub(r'(?<!\[)2H', '[2H]', formula_string)
+        # "2H" is deuterium only where the 2 cannot be the count of the element before it:
+        # in "C16H17F3N2O2H" the 2 belongs to oxygen and the last H is a (repeated) hydrogen.
+        formula_string = re.sub(r'(?<![\[A-Za-z])2H', '[2H]', formula_string)
     isotopes_to_format = ['35Cl', '37Cl', '79Br', '81Br', '15N', '13C', '18O']
     for isotope in isotopes_to_format:
         # Use a negative lookbehind to avoid replacing already formatted isotopes like in C[13C]

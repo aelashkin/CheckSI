@@ -45,6 +45,9 @@ class FluorineCountTests(unittest.TestCase):
         self.assertEqual(entries('δ -62.4 (s, 3F), -110.2 (m, 1F)'), 2)
         self.assertIsNone(entries('δ −62.4 (s, 3F), −110.2 (m)'))       # "3F" here may mean coinciding groups
         self.assertIsNone(entries('δ -113.3'))
+        # a range is one entry, whichever separator is used
+        self.assertEqual(entries('δ -63.3 (s, 3F), -112.3 – -112.5 (m, 1F).'), 2)
+        self.assertEqual(entries('δ -62.4 (s, 3F), -113.4 to -113.9 (m, 1F).'), 2)
 
 
 class ProtonTests(unittest.TestCase):
