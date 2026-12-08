@@ -120,6 +120,7 @@ def predict_environments(smiles: str, cancel_check=None) -> list[ProtonEnvironme
     unknown = unsupported_elements(parsed)
     if unknown:
         raise DomainError('unsupported element(s): ' + ', '.join(unknown))
+    original = Chem.Mol(parsed)
     parsed = Chem.RWMol(parsed)
     for atom in parsed.GetAtoms():
         atom.SetAtomicNum(PROXY_ELEMENTS.get(atom.GetAtomicNum(), atom.GetAtomicNum()))
@@ -131,8 +132,9 @@ def predict_environments(smiles: str, cancel_check=None) -> list[ProtonEnvironme
     except GeometryError as exc:
         raise DomainError(str(exc)) from exc
     mol = geometry.mol
+    # Deuterium and tritium give no 1H signal: only protium on carbon is a target.
     targets = np.array([atom.GetIdx() for atom in mol.GetAtoms()
-                        if atom.GetAtomicNum() == 1 and atom.GetNeighbors()[0].GetAtomicNum() == 6], dtype=np.int64)
+                        if _is_protium(atom) and atom.GetNeighbors()[0].GetAtomicNum() == 6], dtype=np.int64)
     if not len(targets):
         return []
     tokens = np.array([TOKENS[atom.GetAtomicNum()] for atom in mol.GetAtoms()], dtype=np.int64)
@@ -142,7 +144,14 @@ def predict_environments(smiles: str, cancel_check=None) -> list[ProtonEnvironme
     averaged = (predictions * geometry.populations[:, None]).sum(0)
     if not np.isfinite(averaged).all():
         raise DomainError('the model produced nonfinite predictions')
-    ranks = list(Chem.CanonicalRankAtoms(mol, breakTies=False))
+    # Equivalence comes from the real molecule: with Br evaluated as Cl, ClCH2CH2Br would look symmetric.
+    # Hydrogens are added in the same order, so atom indices agree; this is checked.
+    rank_source = Chem.AddHs(original)
+    if (rank_source.GetNumAtoms() != mol.GetNumAtoms()
+            or any(PROXY_ELEMENTS.get(a.GetAtomicNum(), a.GetAtomicNum()) != b.GetAtomicNum()
+                   for a, b in zip(rank_source.GetAtoms(), mol.GetAtoms()))):
+        raise DomainError('atom order of the prediction geometry does not match the structure')
+    ranks = list(Chem.CanonicalRankAtoms(rank_source, breakTies=False))
     groups: dict[int, list[int]] = {}
     for position, atom_index in enumerate(targets):
         groups.setdefault(ranks[atom_index], []).append(position)
@@ -154,7 +163,7 @@ def predict_environments(smiles: str, cancel_check=None) -> list[ProtonEnvironme
         reference = mol
     environments = []
     for members in sorted(groups.values(), key=lambda m: targets[m[0]]):
-        near, far, split = _coupling_capacity(mol, topology, int(targets[members[0]]))
+        near, far, split = _coupling_capacity(mol, topology, int(targets[members[0]]), ranks)
         environments.append(ProtonEnvironment(float(averaged[members].mean()), len(members),
                                               tuple(int(targets[m]) for m in members), near, far, split,
                                               _single_carbon_methyls(mol, [int(targets[m]) for m in members]),
@@ -219,12 +228,22 @@ def exchangeable_protons(smiles: str) -> int:
     return sum(atom.GetTotalNumHs() for atom in mol.GetAtoms() if atom.GetAtomicNum() not in (1, 6))
 
 
+def _is_protium(atom: Chem.Atom) -> bool:
+    """A hydrogen that gives a 1H signal: not deuterium or tritium."""
+    return atom.GetAtomicNum() == 1 and atom.GetIsotope() in (0, 1)
+
+
+def _protium_count(atom: Chem.Atom) -> int:
+    """Protium atoms on a heavy atom of a molecule with explicit hydrogens."""
+    return atom.GetNumImplicitHs() + sum(1 for neighbor in atom.GetNeighbors() if _is_protium(neighbor))
+
+
 def _single_carbon_methyls(mol: Chem.Mol, protons: list[int]) -> bool:
     """Whether a 3n-proton group is methyls on one carbon, which may be diastereotopic singlets."""
     carbons = {mol.GetAtomWithIdx(p).GetNeighbors()[0].GetIdx() for p in protons}
     if len(protons) % 3 or len(carbons) < 2:
         return False
-    if any(mol.GetAtomWithIdx(c).GetTotalNumHs(includeNeighbors=True) != 3 for c in carbons):
+    if any(_protium_count(mol.GetAtomWithIdx(c)) != 3 for c in carbons):
         return False
     anchors = {frozenset(n.GetIdx() for n in mol.GetAtomWithIdx(c).GetNeighbors() if n.GetAtomicNum() != 1)
                for c in carbons}
@@ -240,24 +259,28 @@ def ortho_protons(mol: Chem.Mol, proton: int) -> int:
     return sum(1 for neighbor in carbon.GetNeighbors()
                if neighbor.GetIsAromatic() and neighbor.GetAtomicNum() == 6
                and mol.GetBondBetweenAtoms(carbon.GetIdx(), neighbor.GetIdx()).GetIsAromatic()
-               and neighbor.GetTotalNumHs(includeNeighbors=True) > 0)
+               and _protium_count(neighbor) > 0)
 
 
-def _coupling_capacity(mol: Chem.Mol, topology: np.ndarray, proton: int) -> tuple[int, int, bool]:
+def _coupling_capacity(mol: Chem.Mol, topology: np.ndarray, proton: int,
+                       ranks: list[int] | None = None) -> tuple[int, int, bool]:
     """Generous upper bounds on coupling partners, and whether a methyl must be split.
 
     Near partners can give J >= 5 Hz: protons two or three bonds away (geminal
     partners except inside a methyl) and F/P up to four bonds. Far partners also
     include protons up to five bonds and F/P up to six bonds away. A methyl bonded
-    to a carbon that carries a proton always shows a vicinal 3J of about 7 Hz.
+    to a carbon that carries a proton always shows a vicinal 3J of about 7 Hz,
+    unless those protons are equivalent to its own (ethane, the two methyls of
+    2,3-dimethylbutane-like symmetric pairs): equivalent protons do not split each other.
+    Deuterium is not counted as a partner.
     """
     carbon = mol.GetAtomWithIdx(proton).GetNeighbors()[0]
-    methyl = carbon.GetTotalNumHs(includeNeighbors=True) == 3
+    methyl = _protium_count(carbon) == 3
     near = far = 0
     for atom in mol.GetAtoms():
         index, number = atom.GetIdx(), atom.GetAtomicNum()
         bonds = topology[proton, index]
-        if number == 1 and index != proton:
+        if _is_protium(atom) and index != proton:
             if methyl and atom.GetNeighbors()[0].GetIdx() == carbon.GetIdx():
                 continue
             near += bonds in (2, 3)
@@ -265,6 +288,9 @@ def _coupling_capacity(mol: Chem.Mol, topology: np.ndarray, proton: int) -> tupl
         elif number in (9, 15):
             near += bonds <= 4
             far += bonds <= 6
-    split = methyl and any(neighbor.GetAtomicNum() == 6 and neighbor.GetTotalNumHs(includeNeighbors=True) > 0
-                           for neighbor in carbon.GetNeighbors())
+    own = ranks[proton] if ranks is not None else None
+    split = methyl and any(
+        _is_protium(hydrogen) and (ranks is None or ranks[hydrogen.GetIdx()] != own)
+        for neighbor in carbon.GetNeighbors() if neighbor.GetAtomicNum() == 6
+        for hydrogen in neighbor.GetNeighbors())
     return int(near), int(far), bool(split)

@@ -212,10 +212,12 @@ def enrich_analysis_with_dp5(cfg: AppConfig, analysis_data: dict, *,
     # Second pass over finished assessments that passed the score: one misplaced signal.
     passed = {index: compound for index, compound in enumerate(compounds)
               if (compound.get("dp5") or {}).get("status") == "success"}
+    # A reported signal shared by several carbon environments is one measurement. The one-signal
+    # pass pairs signals with carbons one to one, so such descriptions are left to the score.
     candidates = {index: single_signal([row["calculated_shift"] for row in compound["dp5"]["atoms"]],
                                        [row["experimental_shift"] for row in compound["dp5"]["atoms"]],
                                        _carbon_environments(compound))
-                  for index, compound in passed.items()}
+                  for index, compound in passed.items() if not _shares_observations(compound["dp5"]["atoms"])}
     for index, item in misplaced_signals(candidates).items():
         compound = passed[index]
         compound["dp5"]["single_signal"] = {"experimental_shift": item.experimental, "calculated_shift": item.calculated,
@@ -228,8 +230,7 @@ def enrich_analysis_with_dp5(cfg: AppConfig, analysis_data: dict, *,
     series_summary = _report_series(cfg, passed, finding)
 
     # A description displaced as a whole, against the other compounds of the document.
-    offsets = find_offsets({index: [row["experimental_shift"] - row["calculated_shift"]
-                                    for row in compound["dp5"]["atoms"]]
+    offsets = find_offsets({index: _differences_per_observation(compound["dp5"]["atoms"])
                             for index, compound in passed.items()})
     for index, item in offsets.items():
         compound = passed[index]
@@ -279,7 +280,7 @@ def _report_series(cfg: AppConfig, assessed: dict, finding) -> list[dict]:
     # A terminal carbon (OCH3, a tert-butyl methyl, the CH3 of an ethyl group) has the same small
     # surroundings in unrelated compounds: its repeated deviation says nothing about a scaffold.
     deviations = {index: [(name, row["error"]) for name, row in zip(names, assessed[index]["dp5"]["atoms"])
-                          if not _is_terminal(name)]
+                          if row["error"] is not None and not _is_terminal(name)]
                   for index, names in environments.items() if names}
     series = find_series(deviations)
     label = {index: str(compound.get("identifier") or f"#{compound.get('id')}") for index, compound in assessed.items()}
@@ -298,6 +299,22 @@ def _report_series(cfg: AppConfig, assessed: dict, finding) -> list[dict]:
         finding(compound, ErrorCode.DP5_SERIES_DEVIATION,
                 {"count": len(names), "compounds": ", ".join(names[:8]) + (", ..." if len(names) > 8 else "")})
     return summary
+
+
+def _shares_observations(atoms: list[dict]) -> bool:
+    """Whether one reported signal is assigned to more than one carbon environment."""
+    observed = [row.get("observation_index") for row in atoms if row.get("observation_index") is not None]
+    return len(observed) != len(set(observed))
+
+
+def _differences_per_observation(atoms: list[dict]) -> list[float]:
+    """Reported minus predicted shift, once per reported signal (mean over the carbons sharing it)."""
+    grouped: dict = {}
+    for position, row in enumerate(atoms):
+        key = row.get("observation_index", ("row", position))
+        grouped.setdefault(("row", position) if key is None else key, []).append(
+            row["experimental_shift"] - row["calculated_shift"])
+    return [sum(values) / len(values) for values in grouped.values()]
 
 
 def _is_terminal(environment: str) -> bool:

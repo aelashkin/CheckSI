@@ -12,7 +12,7 @@ from scipy.optimize import linear_sum_assignment
 from .model import UNRELIABLE_ALLOWANCES, ProtonEnvironment
 
 _NUMBER = r'-?\d+(?:[.,]\d+)?'
-_SIGNAL = re.compile(r'(?<![\d.])(' + _NUMBER + r')(?:\s*[-–—−]\s*(' + _NUMBER + r'))?\s*'
+_SIGNAL = re.compile(r'(?<![\d.])(' + _NUMBER + r')(?:\s*(?:[-–—−]|to)\s*(' + _NUMBER + r'))?\s*'
                      r'\(((?:[^()]|\([^()]*\))*)\)')
 _INTEGRAL = re.compile(r'(?<![\w.])(\d+(?:\.\d+)?)\s*[HН](?![a-zA-Z])')
 _COUPLING = re.compile(r'J[^=]{0,12}=\s*((?:\d+(?:\.\d+)?\s*(?:,|and)?\s*)+)')
@@ -87,15 +87,31 @@ class MultiplicityIssue:
     available: int = 0
 
 
+# A shift written without its bracket ("3.70, 1.20 (t, 3H)") has no integral: the description
+# cannot be compared, and silently skipping the value would make its protons look missing.
+# It counts only as a list item of its own, followed by a separator: a number followed by words
+# is foreign text (a scheme label inside the list), which the comparison has always skipped.
+_BARE_SHIFT = re.compile(r'(?<![\w.(])-?\d{1,2}\.\d{1,3}(?=\s*[,;])')
+# More reported protons than this cannot belong to a structure the model accepts (150 atoms);
+# the comparison matrices grow with the product of reported and predicted protons.
+MAX_REPORTED_PROTONS = 600
+
+
 def parse_signals(section: str) -> list[ReportedSignal] | None:
-    """Return reported signals, or None when any signal lacks an integral.
+    """Return reported signals, or None when any shift lacks an integral.
 
     Non-integer integrals (isomer mixtures such as 0.5H + 0.5H) are rounded up,
     so each such signal can still take a proton; spare slots stay unmatched.
     """
     body = section.split('δ', 1)[1] if 'δ' in section else section
+    matches = list(_SIGNAL.finditer(body))
+    # Only inside the list of signals: text after the last signal is often foreign (a scheme,
+    # the next section glued on by extraction) and must not switch the comparison off.
+    listed = body[:matches[-1].end()] if matches else ''
+    if 'δ' in section and _BARE_SHIFT.search(_SIGNAL.sub(' ', listed)):
+        return None
     signals = []
-    for match in _SIGNAL.finditer(body):
+    for match in matches:
         first, second, descriptor = match.groups()
         integral = _INTEGRAL.search(descriptor)
         if integral is None:
@@ -124,6 +140,10 @@ def compare(environments: list[ProtonEnvironment], signals: list[ReportedSignal]
     not a far signal.
     """
     predicted = np.array([env.shift for env in environments for _ in range(env.count)])
+    reported = sum(max(signal.protons, 0) for signal in signals)
+    if reported > MAX_REPORTED_PROTONS:
+        raise ValueError(f'the description lists {reported} H, more than any supported structure has; '
+                         'check the integrals')
     slots = [index for index, signal in enumerate(signals) for _ in range(max(signal.protons, 0))]
     if not len(predicted) or not slots:
         raise ValueError('nothing to compare')
@@ -136,6 +156,10 @@ def compare(environments: list[ProtonEnvironment], signals: list[ReportedSignal]
     free = np.array([allowance(env) for env in environments for _ in range(env.count)])
     cost[~reliable] = np.maximum(cost[~reliable] - free[~reliable, None], 0)
     ranking[~reliable] = cost[~reliable] + 0.01 * ranking[~reliable]
+    # Assignments of equal total distance are resolved the same way whatever the order of the
+    # predictions: the error is kept in one proton rather than spread over two. One wrong or
+    # missing signal is the likelier cause, and spreading it would hide it under the threshold.
+    ranking = ranking - _TIE_BREAK * (cost > outlier_ppm)
     rows, columns = linear_sum_assignment(ranking)
     errors = cost[rows, columns]
     trusted = reliable[rows]
@@ -150,7 +174,10 @@ def compare(environments: list[ProtonEnvironment], signals: list[ReportedSignal]
     for position, (row, column, error) in enumerate(zip(rows, columns, errors)):
         if error > outlier_ppm and position not in handed:
             worst.setdefault(slots[column], []).append(float(predicted[row]))
-    outliers = tuple((signals[index], float(np.mean(values))) for index, values in sorted(worst.items()))
+    # The message names one real prediction, the farthest one: a mean of two far predictions
+    # on opposite sides could coincide with the reported shift.
+    outliers = tuple((signals[index], max(values, key=lambda value: _distance(signals[index], value)))
+                     for index, values in sorted(worst.items()))
     owner = [index for index, env in enumerate(environments) for _ in range(env.count)]
     assigned: list[set[int]] = [set() for _ in signals]
     for position, (row, column) in enumerate(zip(rows, columns)):
@@ -165,6 +192,14 @@ def compare(environments: list[ProtonEnvironment], signals: list[ReportedSignal]
     mean_error = float(errors[trusted].mean()) if trusted.any() else 0.0
     return Comparison(mean_error, len(errors), outliers, tuple(tuple(sorted(a)) for a in assigned),
                       tuple(unaccounted), int((~trusted).sum()), len(handed))
+
+
+_TIE_BREAK = 1e-6
+
+
+def _distance(signal: ReportedSignal, shift: float) -> float:
+    """Distance from a predicted shift to a reported shift or range."""
+    return max(signal.low - shift, shift - signal.high, 0.0)
 
 
 _AROMATIC_SOLVENT = re.compile(r'C6D6|benzene[- ]?d\s?6|C7D8|toluene[- ]?d\s?8|C5D5N|pyridine[- ]?d\s?5|Py[- ]?d\s?5',

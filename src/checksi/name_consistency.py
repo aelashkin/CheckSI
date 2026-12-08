@@ -52,6 +52,30 @@ def formula_written_as_neutral(compound: dict) -> bool:
     return bool(written) and written == named
 
 
+def recorded_disagreements(cfg: AppConfig, compound: dict) -> list[str]:
+    """The same comparisons read from the recorded evidence of the compound.
+
+    Display severities decide which messages a reader sees; they must not change what the
+    comparisons found. The formula comparison, the 1H findings and the DP5q score are therefore
+    read from the data, and the displayed messages are used only for records that lack them.
+    """
+    found = []
+    if any(item.get('status') == 'disagree' and 'name' in (item.get('left'), item.get('right'))
+           for item in compound.get('formula_comparisons') or []):
+        found.append(_GROUPS['name_formula_mismatch'])
+    proton = compound.get('h1_shift') if isinstance(compound.get('h1_shift'), dict) else {}
+    if {'h1_shift_structure_mismatch', 'h1_protons_unaccounted'} & set(proton.get('findings') or []):
+        found.append(_GROUPS['h1_shift_structure_mismatch'])
+    carbon = compound.get('dp5') if isinstance(compound.get('dp5'), dict) else {}
+    score = carbon.get('score_percent')
+    if carbon.get('status') == 'success' and score is not None and score < cfg.dp5.score_threshold_percent:
+        found.append(_GROUPS['dp5_low_probability'])
+    for group in disagreeing_checks(list(compound.get('all_warnings') or [])):
+        if group not in found:
+            found.append(group)
+    return [group for group in dict.fromkeys(_GROUPS.values()) if group in found]
+
+
 def enrich_analysis_with_name_notes(cfg: AppConfig, analysis_data: dict, *,
                                     event_dispatcher: EventDispatcher | None = None,
                                     _diagnostics: RunDiagnostics | None = None) -> dict:
@@ -66,7 +90,7 @@ def enrich_analysis_with_name_notes(cfg: AppConfig, analysis_data: dict, *,
     for compound in analysis_data.get('compounds', []):
         if analysis_data.get('aborted'):
             break
-        checks = disagreeing_checks(list(compound.get('all_warnings') or []))
+        checks = recorded_disagreements(cfg, compound)
         if formula_written_as_neutral(compound):
             checks = [check for check in checks if check != _GROUPS['name_formula_mismatch']]
         if len(checks) < 2:

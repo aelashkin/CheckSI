@@ -70,3 +70,35 @@ class SeriesTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    """Shared observations and salts (review of the structure-aware NMR checks)."""
+
+    def test_carbon_of_a_salt_keeps_its_environment(self):
+        from rdkit import Chem
+        from checksi.dp5q.single_signal import carbon_environment
+        salt, amine = Chem.MolFromSmiles('[Cl-].CCCCC[NH3+]'), Chem.MolFromSmiles('CCCCC[NH3+]')
+        self.assertEqual([carbon_environment(salt, index) for index in range(1, 6)],
+                         [carbon_environment(amine, index) for index in range(5)])
+
+    def test_shared_signal_is_one_measurement(self):
+        from checksi.dp5_enrichment import _differences_per_observation, _shares_observations
+        atoms = [{'observation_index': 0, 'experimental_shift': 128.0, 'calculated_shift': 127.0},
+                 {'observation_index': 0, 'experimental_shift': 128.0, 'calculated_shift': 129.0},
+                 {'observation_index': 1, 'experimental_shift': 20.0, 'calculated_shift': 21.0}]
+        self.assertTrue(_shares_observations(atoms))
+        self.assertEqual(_differences_per_observation(atoms), [0.0, -1.0])
+        self.assertFalse(_shares_observations(atoms[1:]))
+
+    def test_no_embedding_starts_after_the_deadline(self):
+        from time import perf_counter
+        from rdkit import Chem
+        from rdkit.Chem import rdDistGeom
+        from checksi.dp5q import geometry
+        mol = Chem.AddHs(Chem.MolFromSmiles('CCO'))
+        parameters = rdDistGeom.ETKDGv3()
+        parameters.randomSeed = geometry.EMBEDDING_SEED
+        conformer_ids, one_by_one, truncated = geometry._embed(mol, parameters, perf_counter() - 1.0, lambda: None)
+        self.assertEqual((tuple(conformer_ids), one_by_one, truncated), ((), False, True))
+        self.assertEqual(mol.GetNumConformers(), 0)

@@ -31,6 +31,9 @@ def enrich_analysis_with_h1_shifts(cfg: AppConfig, analysis_data: dict, *,
     outcome = Counter()
 
     def finding(compound, code, context, variant='default'):
+        # Typed evidence for later passes: it must not depend on which messages are displayed.
+        if isinstance(compound.get('h1_shift'), dict):
+            compound['h1_shift'].setdefault('findings', []).append(code.value)
         sink = (_diagnostics.sink(compound['id'], compound.get('source_paragraph_1based'), 'h1_shift', '1H')
                 if _diagnostics is not None else tracker)
         warning = emit_finding(cfg, sink, code, context=context, variant=variant)

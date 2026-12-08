@@ -38,14 +38,14 @@ Frozen [DP5 manifest](../tests/fixtures/dp5q/manifest.json), all source files ma
   guarantee convergence. Unsupported trained elements prevent prediction.
   Three-coordinate N/P stereo remains outside complete 3D verification; current
   product scores retain that limitation rather than refusing for it.
-- **C (product):** the bounded ensemble from B's generated/optimized candidates:
+- **C:** the bounded ensemble from the same generated/optimized candidates as B:
   converged finite stereochemistry-preserving geometries, 10 kJ/mol window,
   fixed-heavy-atom 0.5 Å RMSD pruning without reflection, cap ten, 298.15 K.
   `bounded-ensemble-v3` additionally retains only the perceivable tetrahedral
   and double-bond stereoconfiguration of the lowest-energy member. These
   perceived configurations are separated even when the input leaves a centre
   unspecified. Axial atropisomerism is not identified: distinct hindered axis
-  configurations can still be mixed. This
+  configurations can still be mixed. C is a development-only arm, and this
   limitation blocks a general claim that it separates all stereoisomers. It
   does not establish the correct configuration of an unspecified centre.
 
@@ -57,7 +57,7 @@ all candidate statuses, energies, rejection reasons and stage timings.
 
 ## Execute explicitly
 
-Product/default tests need no corpus/legacy environment. This campaign supplies source SDF atom order through the development Mol boundary, **not** product SMILES. Seeded ETKDG depends on atom order; these results cannot establish product coverage. A future product campaign needs validated source-carbon-to-SMILES mapping for groups/fixed labels, disclosed refusals and atom-order sensitivity. No current-policy campaign has run.
+Product/default tests need no corpus/legacy environment. This campaign supplies source SDF atom order through the development Mol boundary, **not** product SMILES. Seeded ETKDG depends on atom order; these results cannot establish product coverage. A future product campaign needs validated source-carbon-to-SMILES mapping for groups/fixed labels, disclosed refusals and atom-order sensitivity. Current-policy results are below.
 From an authorized frozen source checkout, use a new output directory per run:
 
 ```sh
@@ -253,8 +253,8 @@ of a measured identity match does not establish an untouched holdout.
 
 Historical C v1 fails the registered no-increase rule: the label-eligible
 incorrect-compatible count rises from nine to twelve. Historical family-rank
-comparisons are not reasserted after excluding JB13A/B. Corrected C v3/current B v2 lack full campaigns; independent C/B full-article/RSS gates remain unresolved. The product uses B as an engineering choice;
-the current scientific selection gate is `NOT_ESTABLISHED`. No improved accuracy, generalization or current-policy coverage is claimed. Nine of B's ten assessed
+comparisons are not reasserted after excluding JB13A/B. A current-policy SDF-order campaign (2026-12-08, B v2 and C v3, 370 candidates, label-eligible) assessed 26/64 correct and 112/298 incorrect candidates in both arms. C raised incorrect-compatible at 0.10 from 83 to 87 (four stereoisomers) and lowered correct-flagged from 3 to 2; the correct candidate ranked first in 21 against 19 of 25 families, and all 16 assessed revision pairs kept the revised structure on top in both. Independent fresh-process runs of the 32 acceptance requests gave 1.22x B time and 1.01x B peak RSS. C therefore fails the registered no-increase rule again and the product uses B;
+the ensemble gate is `NOT_MET`. No improved accuracy, generalization or current-policy coverage is claimed. Nine of B's ten assessed
 source-incorrect candidates remain compatible at 0.10 and 0.20.
 
 Frozen-geometry tests pin scores, nonidentity assignments, row compatibilities and signed regression errors. Product-SMILES tests cover parent acceptance/display underflow/unrepresentable tails; TensorFlow fixtures cover every trained element token without experimental labels. An additional fit
