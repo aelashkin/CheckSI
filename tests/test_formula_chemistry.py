@@ -70,6 +70,9 @@ class FormulaCharacterizationTests(unittest.TestCase):
                 self.assertEqual(tracker.get_count(code), 1)
 
     def test_isotope_normalization_is_idempotent(self):
+        # "O2H" is two oxygens and a hydrogen, not oxygen and deuterium; after a count it is deuterium.
+        self.assertEqual(replace_common_isotope_formats("C16H17F3N2O2H"), "C16H17F3N2O2H")
+        self.assertEqual(replace_common_isotope_formats("C10H122H3O"), "C10H12[2H]3O")
         normalized = replace_common_isotope_formats("C2H535Cl")
         self.assertEqual(normalized, "C2H5[35Cl]")
         self.assertEqual(replace_common_isotope_formats(normalized), normalized)

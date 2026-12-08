@@ -180,7 +180,13 @@ UNRELIABLE_ALLOWANCES = {
     'n_fluorovinyl': 1.9,       # N-CH=CF 5.3 against 7.0
     'aminal': 3.0,              # N-CH-N 4.5 against 7.3
     'strained_cage': 2.7,       # cage CH2 1.5 against 4.0
+    'azetidine': 1.5,           # ring CH2-N of N-Boc/N-acyl azetidines 4.4 against 3.2
 }
+
+
+# Sign of "observed minus predicted" for each class: the model errs one way only.
+UNRELIABLE_DIRECTION = {'alpha_sulfonyl': 1, 'vinyl_sulfonyl': 1, 'azetidine': 1,
+                        'n_fluorovinyl': -1, 'aminal': -1, 'strained_cage': -1}
 
 
 def unreliable_class(mol: Chem.Mol, proton: int) -> str:
@@ -214,6 +220,9 @@ def unreliable_class(mol: Chem.Mol, proton: int) -> str:
                     and any(n.GetAtomicNum() == 9 for n in other.GetNeighbors())):
                 return 'n_fluorovinyl'            # N-CH=CF: predicted about 1.6 ppm too high
     ring = mol.GetRingInfo()
+    if ring.IsAtomInRingOfSize(carbon.GetIdx(), 4) and any(
+            atom.GetAtomicNum() == 7 and ring.IsAtomInRingOfSize(atom.GetIdx(), 4) for atom in heavy):
+        return 'azetidine'                        # ring CH-N of azetidines: predicted about 1.2 ppm too low
     if ring.IsAtomInRingOfSize(carbon.GetIdx(), 3) or (
             ring.NumAtomRings(carbon.GetIdx()) >= 2 and any(ring.IsAtomInRingOfSize(n.GetIdx(), 3) for n in heavy)):
         return 'strained_cage'                    # cyclopropane CH and CH/CH2 of a cage fused to it

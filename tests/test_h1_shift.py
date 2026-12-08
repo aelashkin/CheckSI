@@ -326,6 +326,7 @@ class UnreliableClassTests(unittest.TestCase):
         self.assertEqual(self.classes('CN(/C=C(/F)C)C(C)=O'), {'n_fluorovinyl', ''})
         self.assertEqual(self.classes('CNC(C)NC'), {'aminal', ''})
         self.assertEqual(self.classes('CC1CC1'), {'strained_cage', ''})
+        self.assertEqual(self.classes('CC1(C(C)=O)CN(C(C)=O)C1'), {'azetidine', ''})
 
     def test_ordinary_groups_have_no_class(self):
         for smiles in ('CCOC(=O)c1ccccc1', 'CSc1ccccc1', 'CS(C)=O', 'CN(C)C=O', 'c1ncccn1', 'C1CCCCC1'):
@@ -390,3 +391,12 @@ class ReviewRegressionTests(unittest.TestCase):
         self.assertNotIn('h1_multiplicity_structure_mismatch', ' '.join(data['compounds'][0]['all_warnings']))
         methyl = next(group for group in predict_environments('CCO') if group.count == 3)
         self.assertTrue(methyl.must_split)                       # positive control
+
+    def test_class_allowance_reaches_only_to_the_side_where_the_model_errs(self):
+        # Azetidine ring CH2 is predicted too low: it may explain a doublet 1.2 ppm above, not one 2 ppm below.
+        ring = ProtonEnvironment(3.2, 4, (0, 1, 2, 3), near_partners=1, far_partners=6, unreliable='azetidine')
+        above = parse_signals(' δ 4.40 (d, J = 8.6 Hz, 2H), 3.88 (d, J = 8.6 Hz, 2H)')
+        self.assertEqual(multiplicity_issues([ring], above, compare([ring], above, 1.5)), [])
+        below = parse_signals(' δ 1.25 (d, J = 7.1 Hz, 3H)')
+        issues = multiplicity_issues([ring], below, compare([ring], below, 1.5))
+        self.assertEqual([issue.reason for issue in issues], ['partly_possible'])

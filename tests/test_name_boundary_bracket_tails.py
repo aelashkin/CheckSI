@@ -184,3 +184,32 @@ class BracketTailSourceTests(unittest.TestCase):
                     self.assertEqual(compound["name"], "")
                     self.assertEqual(compound["name_resolution"]["reason"], "mixed_context")
                     self.assertEqual(calls, [])
+
+
+class LeadingBracketGroupTests(unittest.TestCase):
+    """A name may begin with two bracketed groups in a row."""
+
+    def test_two_leading_groups_attached_to_text_are_chemical(self):
+        for name in ('(3-methyloxetan-3-yl)(4-(trifluoromethyl)phenyl)methanone',
+                     '[3-methyloxetan-3-yl][4-(trifluoromethyl)phenyl]methanone',
+                     '(3-methyl-4-phenyl-1H-pyrrol-1-yl)(phenyl)methanone'):
+            self.assertFalse(name_boundaries.unproven_bracket_fragment(name), name)
+
+    def test_groups_that_end_without_attached_text_stay_unproven(self):
+        for fragment in ('(m, 2H)(s, 3H)', '(d, J = 7.1 Hz)', '(br s)(1H) 7.26', '(3-methyloxetan-3-yl)('):
+            self.assertTrue(name_boundaries.unproven_bracket_fragment(fragment), fragment)
+
+    def test_name_with_two_leading_groups_starts_a_compound(self):
+        parts = ['13C NMR (101 MHz, CDCl3): δ 199.3, 135.5, 129.3, 125.8, 80.1, 46.2, 23.9.',
+                 'HRMS (ESI) [M+H]+ calcd for C9H11O+ 135.0804, found 135.0802.',
+                 '(3-methyloxetan-3-yl)(4-(trifluoromethyl)phenyl)methanone (a63)',
+                 '1H NMR (400 MHz, CDCl3): δ 7.75 (m, 4H), 5.15 (d, J = 6.1 Hz, 2H), 4.62 (d, J = 6.1 Hz, 2H), 1.80 (s, 3H).']
+        self.assertEqual(name_boundaries.compound_name_start(parts, 2), 2)
+
+    def test_bracketed_group_with_a_multiplier_is_not_a_compound_label(self):
+        text = 'Charge a flask with b35 (95.8 mg), Pd(PPh3)4 (23 mg, 0.02 mmol) and the boronic acid'
+        start = text.index('(PPh3)')
+        self.assertFalse(name_boundaries.identifier_allowed(text, start, start + 6, 'PPh3', 'general_id_match_count'))
+        label = 'tert-butyl 3-benzyl-1H-pyrrole-1-carboxylate (c5)'
+        start = label.index('(c5)')
+        self.assertTrue(name_boundaries.identifier_allowed(label, start, start + 4, 'c5', 'general_id_match_count'))
